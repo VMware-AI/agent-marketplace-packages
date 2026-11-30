@@ -1,0 +1,96 @@
+# DeepSeek Harness (dsh) — example deployment configuration.
+#
+# Two slots, two files:
+#   dsh             -> ~/.dsh/cordis.patch.yml    (provider route + default model)
+#   dsh-credentials -> ~/.dsh/.credentials.yaml   (the API keys)
+#
+# Every KEY-PLACEHOLDER below is replaced by the deploy service with the
+# bound virtual key. The credential reference name is yours to choose — the
+# deploy service fills in whichever key `apiKeyEnv` names, and the others are
+# inert.
+
+dsh:
+  # The pi-ai provider route dsh talks to. `id` is permanent: requests,
+  # saved sessions, the default model and the credential reference all use
+  # it. A catalog provider id (deepseek, anthropic, openai, moonshotai, zai,
+  # …) reuses the installed pi-ai catalog's endpoint, protocol and model
+  # list; any other lowercase name declares a hand-declared route, which must
+  # name `api`, `baseURL` and at least one model.
+  provider:
+    id: litellm
+    displayName: Litellm Gateway
+    # Credential reference. The matching secret lives in the dsh-credentials
+    # slot under refs[<apiKeyEnv>]; a reference that resolves to nothing
+    # fails the request with MISSING_CREDENTIAL.
+    apiKeyEnv: LITELLM_API_KEY
+    # Wire protocol of the endpoint. A hand-declared route must name one.
+    api: openai-completions
+    baseURL: "http://GATEWAY-IP:4000/v1"
+    # pi-ai decides the shape of a request from the endpoint's URL, and a
+    # private gateway's URL says nothing — so an unrecognized endpoint is
+    # addressed as though it were OpenAI itself. Say what your gateway
+    # accepts: `supportsDeveloperRole: false` keeps the system prompt on the
+    # `system` role (most gateways reject `developer`), and
+    # `maxTokensField: max_tokens` matches a server that does not know
+    # `max_completion_tokens`.
+    compat:
+      supportsDeveloperRole: false
+      maxTokensField: max_tokens
+    # This route's model catalog. A hand-declared route needs at least one
+    # entry; the id is what the provider serves.
+    models:
+      - id: qwen3.5-9b
+        name: Qwen 3.5 9B
+        contextWindow: 32768
+        maxTokens: 8192
+        input: [text]
+
+  # The model new sessions start with. `provider` is a route name — this
+  # slot's provider.id, or another route dsh ships.
+  defaultModel:
+    provider: litellm
+    model: qwen3.5-9b
+
+  # The NATIVE DeepSeek route (`deepseek-official`), which speaks the
+  # DeepSeek Messages API at https://api.deepseek.com/anthropic and follows
+  # the model list DeepSeek publishes. Point defaultModel.provider at
+  # `deepseek-official` to use it instead of the gateway above.
+  deepseek:
+    apiKeyEnv: DEEPSEEK_API_KEY
+    reasoningEffort: high
+
+  # The Web UI (`dsh web`, port 8080).
+  #
+  # dsh authenticates its own browser clients: `dsh web` prints a URL
+  # carrying a token minted for that process, the browser exchanges it for a
+  # signed cookie, and every later request must present that cookie. Behind a
+  # reverse proxy that gate cannot work — the token changes on every restart,
+  # and the cookie is bound to the Host the browser sends — so a deployment
+  # that is already behind an authenticating proxy turns it off here.
+  web:
+    auth:
+      # token         keep dsh's own launch-token authentication (upstream).
+      # none          no credential check; dsh's Host/Origin fence stays.
+      # trusted-proxy no credential check and no Host/Origin identity check:
+      #               the upstream proxy is the trust boundary. The default,
+      #               because the agent web always sits behind the platform's
+      #               authenticating proxy.
+      mode: trusted-proxy
+    # Extra authorities the Host/Origin fence serves, each a bare `host` or
+    # `host:port`. Only meaningful in `token` and `none` modes, where that
+    # fence still runs — e.g. the public name a reverse proxy forwards.
+    #
+    # `*` and `*.suffix` are wildcards (every host / every subdomain of
+    # suffix). dsh's own matcher has no wildcard — it compares authorities
+    # literally, so a `*` entry there silently matches nothing — so these are
+    # honoured by this package's no-auth plugin instead. A wildcard gives up
+    # the Host-name half of the fence; the cross-site marker and the Origin
+    # check still decide. `token` mode refuses a wildcard outright.
+    trustedHosts: []
+
+---
+dsh-credentials:
+  version: 1
+  refs:
+    LITELLM_API_KEY: "KEY-PLACEHOLDER"
+    DEEPSEEK_API_KEY: "KEY-PLACEHOLDER"
