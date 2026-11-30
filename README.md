@@ -1,6 +1,6 @@
 # Agent Marketplace Packages
 
-面向 `opencode`、`openclaw`、`hermes-agent` 的**离线分发 + HTTP 服务**包仓库。每个 `(agent, version)` 都打成一个自包含 tarball，由 `marketplace-api` 通过 HTTP 暴露，由 `agentpkg` 拉取并安装到目标机器。
+面向 `opencode`、`openclaw`、`hermes-agent`、`deepseek-harness` 的**离线分发 + HTTP 服务**包仓库。每个 `(agent, version)` 都打成一个自包含 tarball，由 `marketplace-api` 通过 HTTP 暴露，由 `agentpkg` 拉取并安装到目标机器。
 
 ---
 
@@ -159,10 +159,17 @@ SOP 见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 | opencode | upstream | 1.18.9 | 无（Go static binary） | ~14 MB |
 | openclaw | upstream | 2026.7.1-2 | Node.js ≥22.22.3 / ≥24.15.0 / ≥25.9 | ~62 MB |
 | hermes-agent | upstream | 0.19.0 | Python 3.12 + uv ≥0.11 | ~47 MB |
+| deepseek-harness | upstream | 0.2.2-rc.3 | Node.js ≥24.9.0 | ~218 MB |
 
 Runtime **不在 tarball 里**，由目标机用 [tools/install-runtime.sh](tools/install-runtime.sh) 在 Ubuntu 24.04 上预装（详见 [docs/prerequisites.md](docs/prerequisites.md)）。
 
 每个版本的细节见 `agents/<name>/upstream/<version>/README.md`。
+
+> **deepseek-harness（DeepSeek Harness，上游 CLI 名 `dsh`）**是本仓库目前最大的一个包：npm 包 `@deepseek-ai/dsh` 加上
+> 它的整棵依赖树（42 个模型 provider 的目录、Web 前端、LibreOffice WASM 套件、
+> 以及 6 个按平台分发的原生模块）。它的 payload **必须在 linux/amd64 容器里解析**，
+> 否则会装进 darwin 二进制、在 Linux 上启动即崩——细节见
+> [agents/deepseek-harness/README.md](agents/deepseek-harness/README.md)。
 
 ---
 

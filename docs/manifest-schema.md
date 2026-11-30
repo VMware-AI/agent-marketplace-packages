@@ -351,17 +351,21 @@ Schemas must use the **conservative draft-07** vocabulary. Specifically supporte
 
 ### `x-*` enrichment keywords
 
-The platform stamps these on top of the user's schema; **do not write them by hand** (the server overrides). They're documented here so template authors can read their schemas and know what the form library will do.
+The platform stamps these on top of the user's schema where it can infer them
+from the field name, and **never overwrites an author-declared value** — so
+declaring one by hand is the normal way to say something the heuristics can't
+guess. They're documented here so template authors can read their schemas and
+know what the form library will do.
 
 | Keyword | Where | Meaning |
 |---|---|---|
-| `x-secret-source: "virtual_key"` | string field | The platform auto-injects the value from the bound virtual key at deploy time. Form: widget is locked (no input); raw mode: the user's value is discarded and replaced. |
+| `x-secret-source: "virtual_key"` | string field, or a map's value schema | The platform auto-injects the value from the bound virtual key at deploy time. Form: widget is locked (no input); raw mode: the user's value is discarded and replaced. On a map's value schema (`additionalProperties`) it covers **every** key of that map — the shape a credential store keyed by an operator-chosen name needs, since the server's field-name heuristics only reach declared properties. |
 | `x-secret-source: "user_input"` | string field | User-supplied secret. Form: `format: "password"` input; raw mode: value is passed through verbatim. The form library marks the field as `format: "password"` automatically. |
 | `x-secret-source: "env_var_name"` | string field | The platform auto-injects the **name** of the env var (not the key itself) that holds the provider's API key. Used by `hermes-agent` where the config file references the env-var name and the actual key lives in the env. |
-| `x-provider-choices: { "<field>": { "builtin": [...], "custom": "..." } }` | on the parent object | The form library renders the named field as a "pick provider" select (driven by `supported_providers.builtin + custom`) plus a sub-form for the chosen provider's options. The `x-provider-choices` block is stamped by the server from `manifest.configs[].supported_providers` — schema authors do not write it. |
+| `x-provider-choices: { "<field>": { "builtin": [...], "custom": "..." } }` | on the parent object | The form library renders the named field as a "pick provider" select (driven by `supported_providers.builtin + custom`) plus a sub-form for the chosen provider's options. The `x-provider-choices` block is stamped by the server from `manifest.configs[].supported_providers`; an author-declared block is kept instead, so a template author can hand-curate a subset of the upstream providers. |
 | `x-provider-choices-source: "<slotName>"` | string field | The provider choices for this field are inherited from `<slotName>`'s `supported_providers` block. Used by `hermes-agent`'s `model.provider` (which inherits from the `hermes` slot's choices). |
 
-The server-side enricher (in `agent-platform-backend/internal/graph/agent_marketplace_helpers.go::enrichSchema`) is the single source of truth for these — schema authors should expect the server to add/override them.
+The server-side enricher (in `agent-platform-backend/internal/graph/agent_marketplace_helpers.go::enrichSchema`) is the single source of truth for these — schema authors should expect the server to *add* them where its heuristics reach, and to leave anything they declared themselves alone.
 
 ### Migration timeline
 
@@ -573,5 +577,53 @@ The in-VM `render-config.sh` knows each slot's file format (from `manifest.confi
 - `agents/opencode/upstream/1.19.0/config/` — full single-slot example (`example.json`)
 - `agents/openclaw/upstream/2026.7.1-2/config/` — full single-slot example, JSON-rendered (`example.json`)
 - `agents/hermes-agent/upstream/0.19.0/config/` — full multi-slot, mixed-format example (`example.yaml`)
+- `agents/deepseek-harness/upstream/0.2.2-rc.3/config/` — full multi-slot example (`example.yaml`), plus the version README
 - `internal/manifest/manifest.go::ConfigSpec` — the Go type for the delivery contract in `configs[]`
 - `internal/cli/config.go::slotEnvVars` — splits the config payload into the `MARKETPLACE_CONFIG_<SLOT>` env vars the render scripts consume
+
+### Worked example: `deepseek-harness` 0.2.2-rc.3 (multi-slot, JSON-rendered YAML)
+
+dsh is the one agent whose rendered files are **JSON content behind a `.yml`
+name**. Two reasons, both upstream's:
+
+- dsh parses user patch layers with `yaml.load(content, { schema: yaml.JSON_SCHEMA
+  .extend(JsExpr) })` — js-yaml's **JSON schema**;
+- its credential document is read by the `yaml` package's YAML 1.2 parser.
+
+JSON is valid in both dialects, so `render-config.sh` emits JSON. The payoff is
+that the target needs no YAML emitter (`jq` is already a required system tool),
+the output is deterministic, and no model id or endpoint URL can be mangled by
+quoting rules. The manifest's `configs[].file` still names the upstream file
+(`cordis.patch.yml`), because that is the path dsh reads.
+
+The slot body is the platform's friendly shape; `render-config.sh` translates
+it into the patch rows dsh understands:
+
+| Platform slot body | dsh's native form |
+|---|---|
+| `provider` (id, apiKeyEnv, api, baseURL, models, compat, …) | the `llm-pi-ai` row's `providers` dict |
+| `defaultModel` (provider, model, reasoningEffort) | the `agent-default-model` row |
+| `deepseek` (apiKeyEnv, baseURL, reasoningEffort, …) | the `llm-deepseek` row |
+| `dsh-credentials.refs` | `~/.dsh/.credentials.yaml` (`{version: 1, refs: {…}}`) |
+
+dsh composes the **harness-home** patch layer (`~/.dsh/cordis.patch.yml`) *after*
+the profile's own layer (`~/.dsh/profiles/web/cordis.patch.yml`), so a
+platform-rendered config wins over whatever the Web UI's Models page wrote.
+dsh's own `--dump-config` output confirms it, printing the layer as
+`# == @deepseek-ai/dsh-base, patched by /home/<user>/.dsh/cordis.patch.yml`.
+
+Three details are load-bearing:
+
+- **`provider.apiKeyEnv` must name a key present in `dsh-credentials.refs`.**
+  dsh resolves that credential reference per request and fails the request with
+  `MISSING_CREDENTIAL` when it resolves to nothing.
+- **The secret lives in `dsh-credentials.refs`, not in the patch.** dsh keeps
+  API keys out of configuration: the patch carries only the *reference*, and
+  the credential store owns the value. The platform injects the bound virtual
+  key at `refs.<NAME>` via `x-secret-source: virtual_key`.
+- **The marker sits on the `refs` map's value schema**, so `<NAME>` is the
+  operator's to choose — the built-in provider names are declared one by one,
+  but a custom route's reference (`LITELLM_API_KEY` for the platform gateway,
+  say) is covered by the same marker on `refs`'s `additionalProperties`. Every
+  entry in `refs` is therefore replaced with the bound virtual key; dsh reads
+  only the one `provider.apiKeyEnv` names, and the rest are inert.
