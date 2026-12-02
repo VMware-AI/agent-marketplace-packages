@@ -9,6 +9,7 @@
 - `bash ≥ 4`、`coreutils`、`findutils`、`grep`、`sed`、`awk`、`tar`、`gzip`、`sha256sum`、`curl`
 - `node`（仅当打包 openclaw 时需要 `npm pack`）
 - `python3 ≥ 3.11` + `pip`（仅当打包 hermes-agent 时）
+- `docker`（仅当打包 deepseek-harness 时需要——它的依赖树必须在 linux/amd64 容器里解析，见步骤 3）
 - 联网访问上游 registry（npm / PyPI / GitHub Releases）
 - 已编译的 `agentpkg`：`make build-agentpkg`，产物在 `bin/agentpkg`
 
@@ -40,6 +41,9 @@ mkdir -p payload runtime files migrate
 
 # hermes-agent — pip wheels (含所有传递依赖)
 ./tools/fetch.sh hermes-agent upstream 0.19.0
+
+# deepseek-harness — npm 包 @deepseek-ai/dsh（只固定上游 artifact；payload 树另见步骤 3）
+./tools/fetch.sh deepseek-harness upstream 0.2.2-rc.3
 ```
 
 每个 `fetch.sh`：
@@ -73,12 +77,109 @@ python3 -m pip download \
   "hermes-agent==<v>"
 ```
 
+**deepseek-harness 的依赖树必须在 linux/amd64 容器里解析。** 这一条没有例外：
+
+```bash
+docker run --rm --platform linux/amd64 \
+  -v "$PWD:/out" -w /out -e HOME=/tmp/home -e npm_config_cache=/tmp/npm-cache \
+  node:24-bookworm bash -c '
+    mkdir -p /out/agents/deepseek-harness/upstream/<v>/payload/dsh
+    npm install --prefix /out/agents/deepseek-harness/upstream/<v>/payload/dsh \
+      --global --no-audit --no-fund "@deepseek-ai/dsh@<v>"'
+```
+
+原因是 dsh 的依赖树里有 6 个**按平台分发的 optional dependency**
+（`node-addon-require-builtin`、`sherpa-onnx-node`、`@img/sharp` + libvips、
+`@vscode/ripgrep`、`@deepseek-ai/node-addon-system`、`koffi`）。npm 只安装与
+**当前执行环境**匹配的变体——在 macOS 构建机上解析，装进去的是 darwin 二进制。
+目标机上的表现是：**安装成功，启动即崩**，因为原生模块是在运行时才被 require 的。
+
+> 在 Apple Silicon 上跑容器时还要注意：默认镜像是 arm64，`uname -m` 可能报
+> `x86_64`（Rosetta 翻译）而 `node -e "process.arch"` 仍是 `arm64`。
+> **必须显式加 `--platform linux/amd64`**，并且装完后核对
+> `payload/dsh/lib/node_modules/@deepseek-ai/dsh/node_modules/` 下装的是
+> `*-linux-x64` 而不是 `*-linux-arm64`。
+
+装完后把目录属主改回当前用户（容器以 root 跑会留下 root 拥有的文件）：
+
+```bash
+docker run --rm --platform linux/amd64 -v "$PWD:/out" -w /out node:24-bookworm \
+  chown -R "$(id -u):$(id -g)" /out/agents/deepseek-harness/upstream/<v>/payload
+```
+
 `agentpkg package build` 把 `payload/` 整目录打进去。装的时候 install.sh 用 vendored tree：
 
 - npm：`cp -a payload/openclaw/. $DEPLOY_ROOT/`
 - Python：`uv pip install --no-index --find-links payload/wheels/`
 
 **Runtime（Node / Python / uv）不打进 tarball**。这些在 target 机上用 `./tools/install-runtime.sh` 装，版本约束写在 `manifest.runtime_requirements` 里。
+
+### 校验 payload 完整性（必做）
+
+`payload/` 是 vendored 上去的目录，**不在 git 里**（`.gitignore` 忽略了 `dist/` 和
+`node_modules/`），所以只有本地这一份。预解析过程一旦漏文件，没有任何东西会报错——
+安装照样成功（缺的那个模块通常是通过 `await import(...)` 懒加载的），直到 agent 启动
+时才炸：
+
+```
+Gateway failed to start: Cannot find module
+'.../dist/server-node-session-runtime-jbxtNSFm.js' imported from
+'.../dist/server.impl-qYPVZMND.js'
+```
+
+所以每次重新解析 payload 之后、打包之前，跑：
+
+```bash
+python3 tools/verify-payload.py agents/<agent>/upstream/<version>
+```
+
+它会检查 payload 里每个 JS 文件的相对 import 是否都指向真实存在的文件。
+`tools/pack.sh` 和 `tools/verify.sh` 都已经接上了这一步——**payload 不完整就直接拒绝打包**。
+
+更强的校验是把 payload 和上游 artifact 逐文件对比（npm 包可以拿
+`registry.npmjs.org/<pkg>/-/<pkg>-<version>.tgz` 的 tarball 比），本仓库目前只做到了
+import 可解析这一层。
+
+### 符号链接必须保留（打包阶段）
+
+`payload/` 里还有符号链接，其中最要命的是：
+
+```
+payload/openclaw/bin/openclaw -> ../lib/node_modules/openclaw/openclaw.mjs
+```
+
+**打包时绝不能解引用**。tar 的 `-h` / `--dereference` 会把链接换成目标文件的副本，
+而 launcher 是靠 `import.meta.url` 找入口的：
+
+```js
+await import("./dist/entry.js")   // 相对 import.meta.url 解析
+```
+
+链接还在时，Node 把 `import.meta.url` 解析成 realpath
+（`lib/node_modules/openclaw/openclaw.mjs`），`./dist/entry.js` 正好在旁边；
+一旦被解引用成副本，`import.meta.url` 就指向 `bin/`，`bin/dist/entry.js` 不存在，
+gateway 直接起不来：
+
+```
+Error: openclaw: missing dist/entry.(m)js (build output).
+```
+
+这个故障 `openclaw --version` 查不出来——`--version` 走 launcher 的 fast path，
+根本不 import `dist/entry.js`。
+
+所以打包后必须验证 tarball 是 bundle 的忠实副本：
+
+```bash
+python3 tools/verify-tarball.py agents/<agent>/upstream/<version> \
+  dist/<agent>-<source>-<version>.tar.gz
+```
+
+它检查路径齐全、符号链接仍是符号链接（且 target 一致）、没有多出来的文件。
+`tools/pack.sh` 和 `tools/verify.sh` 都接上了这一步。
+
+> `tools/pack.sh` 早期版本用 `ln -s` 把版本目录链进临时目录再 `tar -h`，
+> 这正是解引用的来源。现在改成两个 `-C` 参数（bsdtar 和 GNU tar 都支持），
+> 不再需要 `-h`。**别加回去。**
 
 ---
 
@@ -97,7 +198,10 @@ python3 -m pip download \
 - `upgrade.compatible_from` / `upgrade.migrations`（参考 [docs/upgrade-protocol.md](docs/upgrade-protocol.md)）
 - `services[]` / `configs[]`（schema 1.1+）—— [docs/manifest-schema.md#services](docs/manifest-schema.md) 有完整字段说明
 
-`checksums` **不用手写** —— `agentpkg package build` 会算好。
+`checksums` **不用手写**，但**必须先刷新**：`agentpkg package build` 只校验、不重算，
+对不上时它会直接 fail（`checksum mismatch for install.sh`）。`tools/pack.sh`
+在打包前会自动重算并回写 `manifest.json`；走 Go 那条路（`agentpkg package build`）
+时得自己先重算——改过 `install.sh` / `uninstall.sh` 之后这一步不能省。
 
 ---
 
@@ -226,5 +330,12 @@ docker compose restart            # 或 docker restart / systemctl restart
 | opencode | `MAJOR.MINOR.PATCH` | `1.18.9` |
 | openclaw | CalVer (`YYYY.M.P`) | `2026.7.2` |
 | hermes-agent | `MAJOR.MINOR.PATCH` | `0.19.0` |
+| deepseek-harness | semver + 预发布后缀 (`MAJOR.MINOR.PATCH-rc.N`) | `0.2.2-rc.3` |
 
 **不要**自创版本号 scheme——用上游项目的，以便 `compatible_from` 匹配工作。
+
+> dsh 的版本号带 `-rc.N` 后缀，是因为上游至今**从未发布过正式版**：npm 上 44 个
+> 版本、GitHub 上全部 release 都是 `rc` / `alpha`。这类版本的 channel 用
+> `beta`（`agentpkg install` 默认只取 `stable`，所以 beta 版本不会被自动选中，
+> 必须显式 `--version`）。等上游出了正式版，加一个新版本目录、channel 改回
+> `stable` 即可。

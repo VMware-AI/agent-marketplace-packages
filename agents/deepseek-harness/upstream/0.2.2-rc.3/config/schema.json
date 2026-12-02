@@ -1,0 +1,430 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agent-marketplace-packages/agents/deepseek-harness/0.2.2-rc.3/config/schema.json",
+  "title": "deepseek-harness",
+  "description": "deepseek-harness 0.2.2-rc.3 — DeepSeek Harness (dsh), two slots. `dsh` renders to ~/.dsh/cordis.patch.yml (the Cordis patch layer that declares the provider route and the default model) and `dsh-credentials` renders to ~/.dsh/.credentials.yaml (the credential store dsh resolves API keys from). Every field below is transcribed from the vendored upstream types: @deepseek-ai/dsh-llm-pi-ai (PiAiProviderProfile / PiAiModelProfile), @deepseek-ai/dsh-llm-deepseek-api-key, @deepseek-ai/dsh-agent-default-model and @deepseek-ai/dsh-credentials-local.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "dsh": {
+      "type": "object",
+      "description": "Provider route + default model. Rendered into ~/.dsh/cordis.patch.yml as the Cordis patch rows `llm-pi-ai` (the provider route), `agent-default-model` (the default model), `llm-deepseek` (the native DeepSeek Messages route), `connection` (the Web UI's Host/Origin fence) and `marketplace-no-auth` (a plugin that relaxes dsh's own launch-token authentication). The home-level patch is applied AFTER the profile's own patch, so these values win over anything the Web UI writes to ~/.dsh/profiles/web/cordis.patch.yml.",
+      "additionalProperties": true,
+      "required": ["provider"],
+      "properties": {
+        "provider": {
+          "type": "object",
+          "description": "The pi-ai provider route dsh talks to. One route = one endpoint. A gateway that speaks two protocols needs two routes.",
+          "additionalProperties": true,
+          "required": ["id"],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Route name. Permanent: requests, saved sessions, the model default and the credential reference all use it. A catalog provider id (e.g. `deepseek`, `anthropic`, `openai`, `moonshotai`, `zai`) reuses the installed pi-ai catalog's endpoint, protocol and model list; any other lowercase name declares a hand-declared route, which must name `api`, `baseURL` and at least one model. The form renders this as a select driven by `x-provider-choices` (server-stamped from manifest.configs[].supported_providers).",
+              "examples": ["litellm", "my-gateway", "deepseek", "anthropic", "openai", "moonshotai"],
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            },
+            "displayName": {
+              "type": "string",
+              "description": "Label shown by configuration surfaces; defaults to the route id."
+            },
+            "apiKeyEnv": {
+              "type": "string",
+              "description": "Credential reference (a POSIX env-var-shaped name) resolved per request through dsh's credential store. The value lives in the `dsh-credentials` slot under `refs[<apiKeyEnv>]`; a reference that resolves to nothing fails the request with MISSING_CREDENTIAL. Auto-injected by the platform with the env-var name of the chosen provider.",
+              "examples": ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "api": {
+              "type": "string",
+              "description": "Wire protocol of the route's endpoint. Omission keeps each installed catalog model's own protocol, which is why a catalog route needs none; a hand-declared route MUST name one.",
+              "enum": [
+                "openai-completions",
+                "openai-responses",
+                "azure-openai-responses",
+                "openai-codex-responses",
+                "anthropic-messages",
+                "mistral-conversations",
+                "bedrock-converse-stream",
+                "google-generative-ai",
+                "google-vertex",
+                "pi-messages"
+              ],
+              "examples": ["openai-completions", "anthropic-messages", "google-generative-ai"]
+            },
+            "baseURL": {
+              "type": "string",
+              "format": "uri",
+              "description": "Endpoint of every model on the route. Defaults to the installed catalog's endpoint. A Gemini API base URL carries the API version (e.g. https://gateway.example/v1beta); an OpenAI-compatible gateway normally ends in /v1.",
+              "examples": ["https://gateway.example/v1"]
+            },
+            "reasoning": {
+              "type": "string",
+              "description": "Provider-neutral reasoning level used while a session has picked none. Only meaningful on a route whose models declare reasoning levels.",
+              "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+            },
+            "defaultContextWindow": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Context capacity fallback for a model the route lists that neither its own entry nor the installed catalog sizes (dsh's default is 1,000,000). Set this when your gateway serves smaller models than the catalog claims."
+            },
+            "defaultMaxTokens": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Output-capability fallback for a model the route lists that neither its own entry nor the installed catalog sizes (dsh's default is 128,000). This sizes the model; it never becomes a per-request cap on its own."
+            },
+            "defaultInput": {
+              "type": "array",
+              "description": "Request modalities fallback for a model the route lists that neither its own `input` nor the installed catalog declares (dsh's default is [text]). A gateway serving vision models declares [text, image] here once instead of on every model.",
+              "minItems": 1,
+              "items": { "type": "string", "enum": ["text", "image"] }
+            },
+            "headers": {
+              "type": "object",
+              "description": "Provider request headers sent with every model request. dsh's own attribution wins reserved names.",
+              "additionalProperties": { "type": "string" }
+            },
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "HTTP/provider SDK timeout in milliseconds."
+            },
+            "streamIdleTimeoutMs": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum provider idle time while one stream read is outstanding, in milliseconds."
+            },
+            "maxRequestImages": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum retained image occurrences per request. A request carrying more fails with IMAGE_OFFLOAD_REQUIRED naming how many of the oldest occurrences to offload."
+            },
+            "retryPolicy": {
+              "type": "object",
+              "description": "Provider-owned retry policy for model requests. Omission uses dsh's normal mode with five retries.",
+              "additionalProperties": true,
+              "properties": {
+                "mode": { "type": "string", "description": "Retry mode." },
+                "maxRetries": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "compat": {
+              "type": "object",
+              "description": "pi-ai wire-compatibility switches. pi-ai infers the request shape from the endpoint URL, and a private gateway's URL says nothing — so an unrecognized endpoint is addressed as though it were OpenAI itself. Declare what your gateway actually accepts here. Set on the route it is the default for every model on it; a model's own `compat` wins field by field.",
+              "additionalProperties": true,
+              "properties": {
+                "supportsStore": {
+                  "type": "boolean",
+                  "description": "Whether the endpoint accepts the `store` parameter. openai-completions."
+                },
+                "supportsDeveloperRole": {
+                  "type": "boolean",
+                  "description": "Whether the endpoint accepts the `developer` role for the system prompt, which pi-ai sends only to a reasoning model. `false` keeps `system`. Most OpenAI-compatible gateways reject `developer` outright.",
+                  "default": false
+                },
+                "supportsReasoningEffort": {
+                  "type": "boolean",
+                  "description": "Whether the endpoint accepts `reasoning_effort`. openai-completions."
+                },
+                "supportsUsageInStreaming": {
+                  "type": "boolean",
+                  "description": "Whether the endpoint accepts `stream_options: {include_usage: true}`. openai-completions."
+                },
+                "supportsFinishReason": {
+                  "type": "boolean",
+                  "description": "Whether streams include `finish_reason`. `false` lets pi-ai infer the terminal reason when the stream ends. openai-completions."
+                },
+                "maxTokensField": {
+                  "type": "string",
+                  "description": "Which output-cap field the endpoint reads. `max_completion_tokens` is the OpenAI default; a server that only knows `max_tokens` needs `max_tokens`.",
+                  "enum": ["max_completion_tokens", "max_tokens"]
+                },
+                "requiresToolResultName": {
+                  "type": "boolean",
+                  "description": "Whether tool results must carry a `name`. openai-completions."
+                },
+                "requiresAssistantAfterToolResult": {
+                  "type": "boolean",
+                  "description": "Whether a user message after tool results needs an assistant message between them. openai-completions."
+                },
+                "requiresThinkingAsText": {
+                  "type": "boolean",
+                  "description": "Whether thinking blocks must travel as text in <thinking> delimiters. openai-completions."
+                },
+                "requiresReasoningContentOnAssistantMessages": {
+                  "type": "boolean",
+                  "description": "Whether replayed assistant messages need an empty `reasoning_content` while reasoning is on. openai-completions."
+                },
+                "thinkingFormat": {
+                  "type": "string",
+                  "description": "Reasoning parameter format the endpoint expects. `deepseek` makes an `off` level send `thinking: {type: disabled}` and every other level send `thinking: {type: enabled}` beside the effort — what a DeepSeek model behind an OpenAI-compatible gateway needs.",
+                  "enum": [
+                    "ant-ling",
+                    "baseten",
+                    "chat-template",
+                    "deepseek",
+                    "openai",
+                    "openrouter",
+                    "qwen",
+                    "qwen-chat-template",
+                    "string-thinking",
+                    "together",
+                    "zai"
+                  ]
+                },
+                "chatTemplateKwargs": {
+                  "type": "object",
+                  "description": "Kwargs sent as `chat_template_kwargs`. pi-ai reads this only under the two chat-template thinking formats.",
+                  "additionalProperties": true
+                },
+                "chatTemplateArgs": {
+                  "type": "object",
+                  "description": "Arguments sent as `chat_template_args` under the `baseten` thinking format.",
+                  "additionalProperties": true
+                }
+              }
+            },
+            "models": {
+              "type": "array",
+              "description": "This route's model catalog. Omission serves the installed catalog for the route unchanged; an explicit list REPLACES it, each entry defaulting its unset fields from the installed model of the same id. A hand-declared route (one the catalog does not ship) needs at least one model here.",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": ["id"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Model id sent to the provider and accepted as the model selection.",
+                    "examples": ["deepseek-v4-pro", "qwen3.5-9b"]
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Display name for selectors; defaults to the catalog name, then the id."
+                  },
+                  "contextWindow": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Maximum combined request and response context in tokens."
+                  },
+                  "maxTokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Maximum output tokens. Configuring one also makes it this model's per-request default."
+                  },
+                  "input": {
+                    "type": "array",
+                    "description": "Request modalities this model accepts. Absent keeps the installed catalog's modalities, then the route's `defaultInput`. Declaring `image` is what makes a hand-declared vision model usable. Empty means the same as omitting it.",
+                    "items": { "type": "string", "enum": ["text", "image"] }
+                  },
+                  "reasoningEfforts": {
+                    "description": "Selectable reasoning efforts. Absent inherits the installed catalog entry's capability (a hand-declared model has none and does not reason); `false` declares a non-reasoning model; a non-empty object declares the offered levels and their wire spellings. Only `off` may stay empty.",
+                    "oneOf": [
+                      { "type": "boolean" },
+                      {
+                        "type": "object",
+                        "additionalProperties": { "type": "string" }
+                      }
+                    ]
+                  },
+                  "compat": {
+                    "type": "object",
+                    "description": "Wire-compatibility switches for this model, winning over the route's per field. A switch the model's protocol does not declare is refused.",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "defaultModel": {
+          "type": "object",
+          "description": "The model new sessions start with. `provider` is a route name — either this slot's `provider.id` or another route dsh ships (e.g. `deepseek-official` for the native DeepSeek Messages route). `model` is that provider's own model id.",
+          "additionalProperties": true,
+          "properties": {
+            "provider": {
+              "type": "string",
+              "description": "Route the default model is served by.",
+              "examples": ["litellm", "deepseek-official"]
+            },
+            "model": {
+              "type": "string",
+              "description": "Provider-owned model id.",
+              "examples": ["deepseek-flash", "deepseek-v4-pro", "qwen3.5-9b"]
+            },
+            "reasoningEffort": {
+              "type": "string",
+              "description": "Adapter-owned reasoning effort; omission follows the provider default.",
+              "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+            }
+          }
+        },
+        "deepseek": {
+          "type": "object",
+          "description": "The NATIVE DeepSeek route (`deepseek-official`), which speaks the DeepSeek Messages API at https://api.deepseek.com/anthropic. Use it for DeepSeek's own models; use `provider` for everything else. With the default endpoint, this route follows the model list the DeepSeek API publishes and falls back to its built-in catalog.",
+          "additionalProperties": true,
+          "properties": {
+            "apiKeyEnv": {
+              "type": "string",
+              "description": "Credential reference resolved per request; dsh's default is DEEPSEEK_API_KEY. The value lives in the `dsh-credentials` slot under `refs[<apiKeyEnv>]`.",
+              "examples": ["DEEPSEEK_API_KEY"],
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "baseURL": {
+              "type": "string",
+              "format": "uri",
+              "description": "Messages endpoint of the native route. Omission uses the public endpoint (or $DEEPSEEK_BASE_URL from a trusted environment layer). Any endpoint other than the official one serves the built-in catalog instead of following the published listing.",
+              "examples": ["https://api.deepseek.com/anthropic"]
+            },
+            "reasoningEffort": {
+              "type": "string",
+              "description": "Default reasoning effort this route's models offer: off, low, high, max.",
+              "enum": ["off", "low", "high", "max"]
+            },
+            "thinking": {
+              "type": "string",
+              "description": "Whether the route asks the endpoint to think.",
+              "enum": ["enabled", "disabled"]
+            },
+            "maxTokens": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Default maximum output tokens for this route's models."
+            },
+            "defaultContextWindow": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Default context window (tokens) for this route's models."
+            },
+            "modelsTimeoutMs": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Deadline of one published-model-listing request and of a first-access wait, in milliseconds (dsh's default is 5,000)."
+            },
+            "modelsMaxAgeMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Automatic refresh interval of the published listing, in milliseconds (dsh's default is 600,000). Zero refreshes on each access and disables automatic refresh."
+            }
+          }
+        },
+        "web": {
+          "type": "object",
+          "description": "Web UI (`dsh web`) transport and authentication. Rendered into ~/.dsh/cordis.patch.yml as two more Cordis patch rows: `connection` (the authorities the Host/Origin fence serves) and `marketplace-no-auth` (a small plugin that relaxes dsh's own launch-token authentication).",
+          "additionalProperties": true,
+          "properties": {
+            "auth": {
+              "type": "object",
+              "description": "How the Web UI authenticates its callers. dsh authenticates on its own: `dsh web` prints a URL carrying a token minted for that process, the browser exchanges it for a signed cookie, and every later request must present that cookie — a request without it gets `401 dsh web authentication required; reopen the URL printed by dsh web`. That gate cannot be proxied: the token changes on every restart, and the cookie is bound to the Host the browser sends, which a proxy that rewrites Host invalidates. A deployment behind an authenticating reverse proxy therefore wants dsh to stop authenticating on its own.",
+              "additionalProperties": true,
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": ["token", "none", "trusted-proxy"],
+                  "default": "trusted-proxy",
+                  "description": "Auth mode. `token` keeps dsh's own launch-token + signed-cookie authentication and its Host/Origin fence untouched — upstream's behaviour, and the only mode in which the launch URL has to reach the browser. `none` drops the credential check but keeps dsh's Host/Origin fence, so dsh still serves only loopback, its own bind address and the declared trustedHosts. `trusted-proxy` drops the credential check and the Host/Origin identity checks as well, because the upstream proxy is the trust boundary; a browser request that is not same-origin is still refused, so a page on the internet cannot drive the agent through the user's browser."
+                }
+              }
+            },
+            "trustedHosts": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Extra authorities the Web UI's Host/Origin fence serves, each a bare `host` or `host:port`. dsh always serves loopback and its own bind address; an entry here adds one more — the public name a reverse proxy forwards, for example. Only meaningful in `token` and `none` modes, where that fence still runs. A non-canonical or non-bare authority fails the plugin load. `*` and `*.suffix` are wildcards — every host, or every subdomain of `suffix` — and are honoured only by this package's no-auth plugin, because dsh's own matcher compares authorities literally and a `*` entry there silently matches nothing. A wildcard gives up the Host-name half of the fence (the DNS-rebinding defence) and nothing else: the cross-site marker and the Origin check still decide. A wildcard is refused in `token` mode, where dsh's own fence stays untouched."
+            }
+          }
+        }
+      }
+    },
+    "dsh-credentials": {
+      "type": "object",
+      "description": "dsh's credential store. Rendered to ~/.dsh/.credentials.yaml. dsh resolves a credential reference per request, in a fixed order: this stored file, then the environment dsh was launched with, then the project's .env, then the harness home's .env. The stored file wins, so a key saved through the Web UI takes effect immediately. Only the reference named by `provider.apiKeyEnv` (or `deepseek.apiKeyEnv`) is read by the configured route; the rest are inert.",
+      "additionalProperties": true,
+      "required": ["version", "refs"],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1,
+          "default": 1,
+          "description": "Credential document version. dsh rejects an unversioned document — an older flat layout must be migrated by nesting its entries under `refs`."
+        },
+        "refs": {
+          "type": "object",
+          "description": "Credential references, keyed by the POSIX env-var-shaped name the configuration refers to. dsh validates each key against the credential-reference grammar and rejects — rather than skips — a malformed entry.",
+          "additionalProperties": {
+            "type": "string",
+            "format": "password",
+            "description": "Secret value for the named credential reference. Auto-injected from the bound virtual key at deploy time — leave the placeholder; the deploy service substitutes the real key.",
+            "x-secret-source": "virtual_key"
+          },
+          "properties": {
+            "DEEPSEEK_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the DeepSeek provider. Auto-injected from the bound virtual key at deploy time — leave the placeholder; the deploy service substitutes the real key.",
+              "x-secret-source": "virtual_key"
+            },
+            "OPENAI_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the OpenAI provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "ANTHROPIC_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the Anthropic provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "GEMINI_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the Google provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "OPENROUTER_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the OpenRouter provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "XAI_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the xAI provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "GROQ_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the Groq provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "MISTRAL_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the Mistral provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "MOONSHOT_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the Moonshot (Kimi) provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "ZAI_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the Z.ai (GLM) provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            },
+            "NVIDIA_API_KEY": {
+              "type": "string",
+              "format": "password",
+              "description": "API key for the NVIDIA provider. Auto-injected from the bound virtual key at deploy time.",
+              "x-secret-source": "virtual_key"
+            }
+          }
+        }
+      }
+    }
+  }
+}

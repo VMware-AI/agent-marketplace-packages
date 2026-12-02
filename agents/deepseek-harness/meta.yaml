@@ -1,0 +1,28 @@
+# agents/deepseek-harness/meta.yaml
+#
+# Agent-level marketing metadata for DeepSeek Harness (dsh).
+# Version-independent — every dsh version shares this file.
+# Schema: docs/meta-yaml-schema.md
+
+display_name: "DeepSeek Harness"
+
+description: "DeepSeek 官方 Agent Harness 运行时，以插件化方式组合模型、工具、技能、会话与工作区"
+
+# Inline data URL so the card renders offline / air-gapped. New agents added
+# after a console release cannot use the bare-filename form (their image is
+# not in the console bundle) — see docs/logo-format.md.
+#
+# NOTE: this is a neutral placeholder monogram drawn for the marketplace, not
+# DeepSeek's official trademark.
+logo: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkRlZXBTZWVrIEhhcm5lc3MiPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjMEIxQjNBIi8+CiAgPHBhdGggZD0iTTE3IDE5aDEzLjVhMTMgMTMgMCAwIDEgMCAyNkgxN3oiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzRENkJGRSIgc3Ryb2tlLXdpZHRoPSI1LjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8cGF0aCBkPSJNMzcuNSAxOXYyNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNEQ2QkZFIiBzdHJva2Utd2lkdGg9IjUuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPGNpcmNsZSBjeD0iNDguNSIgY3k9IjI0IiByPSIzLjUiIGZpbGw9IiM0RDZCRkUiLz4KPC9zdmc+Cg=="
+
+category: "developer"
+
+runtime_type: "vm"
+
+tags:
+  - ai
+  - agent
+  - harness
+  - terminal
+  - plugins

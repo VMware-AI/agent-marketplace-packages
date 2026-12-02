@@ -47,6 +47,28 @@ None. The `opencode` binary in `payload/bin/opencode` is statically linked and b
 
 Already covered by universal prerequisites. Nothing extra on top.
 
+### deepseek-harness (Node ≥ 24.9 npm package)
+
+Already covered by universal prerequisites. Nothing extra on top — but the Node
+version floor is **higher and harder than openclaw's**:
+
+`@deepseek-ai/dsh` declares `"engines": { "node": ">=24.9.0" }`. npm's engine
+check is advisory, so an older Node still *launches* dsh and then dies inside a
+lazily-imported dependency. `install.sh` therefore verifies the version itself
+and exits 50 with the install hint if it is too old.
+
+```bash
+sudo apt-get install -y nodejs   # must land on >= 24.9.0
+node --version                    # expect v24.9.0 or newer
+```
+
+The distro Node on Ubuntu 22.04 is far too old (v12) and Ubuntu 24.04 ships
+v18 — use `tools/install-runtime.sh install --from-manifest <manifest>` (NodeSource
+repo) or nvm.
+
+dsh also needs `ca-certificates` for Node's outbound TLS (already in the
+universal list).
+
 ### hermes-agent (Python 3.12 + uv)
 
 Already covered by universal prerequisites plus:
@@ -81,6 +103,10 @@ sudo apt-get install -y bash coreutils findutils grep sed gawk tar gzip ca-certi
 # hermes-agent  (adds Python runtime deps + optional tools)
 sudo apt-get install -y bash coreutils findutils grep sed gawk tar gzip ca-certificates curl jq \
     libssl3 zlib1g libffi8 libsqlite3-0 ripgrep ffmpeg
+
+# deepseek-harness  (needs Node.js >= 24.9.0 — see the per-agent section above)
+sudo apt-get install -y bash coreutils findutils grep sed gawk tar gzip ca-certificates curl jq
+# then: tools/install-runtime.sh install --from-manifest agents/deepseek-harness/upstream/<version>/manifest.json
 ```
 
 ## OS support matrix

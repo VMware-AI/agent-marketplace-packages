@@ -1,0 +1,168 @@
+{
+  "agent": "deepseek-harness",
+  "channel": "beta",
+  "checksums": {
+    "install.sh": "sha256:b3f334d2427d6c3a3284664549fc139b1863bbb918876082ea6da26eff7e24a2",
+    "uninstall.sh": "sha256:8487d3b166e269a0e3cc088b1d6bd20e5f92d4b81593b1d37f544dcf36e7d720"
+  },
+  "configs": [
+    {
+      "file": "cordis.patch.yml",
+      "mode": "0600",
+      "name": "dsh",
+      "render_to": "~/.dsh/cordis.patch.yml",
+      "supported_providers": {
+        "builtin": [
+          {
+            "api_key_env": "DEEPSEEK_API_KEY",
+            "id": "deepseek",
+            "notes": "Native DeepSeek route (deepseek-official) \u2014 DeepSeek Messages API at https://api.deepseek.com/anthropic. dsh's built-in model list (deepseek-flash, deepseek-v4-pro)."
+          },
+          {
+            "api_key_env": "OPENAI_API_KEY",
+            "id": "openai"
+          },
+          {
+            "api_key_env": "ANTHROPIC_API_KEY",
+            "id": "anthropic"
+          },
+          {
+            "api_key_env": "GEMINI_API_KEY",
+            "id": "google"
+          },
+          {
+            "api_key_env": "OPENROUTER_API_KEY",
+            "id": "openrouter"
+          },
+          {
+            "api_key_env": "XAI_API_KEY",
+            "id": "xai"
+          },
+          {
+            "api_key_env": "GROQ_API_KEY",
+            "id": "groq"
+          },
+          {
+            "api_key_env": "MISTRAL_API_KEY",
+            "id": "mistral"
+          },
+          {
+            "api_key_env": "MOONSHOT_API_KEY",
+            "id": "moonshotai",
+            "notes": "Kimi"
+          },
+          {
+            "api_key_env": "ZAI_API_KEY",
+            "id": "zai",
+            "notes": "GLM"
+          },
+          {
+            "api_key_env": "NVIDIA_API_KEY",
+            "id": "nvidia"
+          }
+        ],
+        "custom": {
+          "description": "Any OpenAI-compatible gateway, relay or self-hosted server. A hand-declared route needs a lowercase provider id, `api` (one of openai-completions, openai-responses, anthropic-messages, google-generative-ai), `baseURL` and at least one model id. pi-ai infers the request shape from the endpoint URL, so a private gateway also usually needs `compat` (supportsDeveloperRole, maxTokensField)."
+        }
+      }
+    },
+    {
+      "file": ".credentials.yaml",
+      "mode": "0600",
+      "name": "dsh-credentials",
+      "render_to": "~/.dsh/.credentials.yaml"
+    }
+  ],
+  "fork_of": null,
+  "payload": [
+    {
+      "dst": "{{TARGET_ROOT}}/deepseek-harness/0.2.2-rc.3/",
+      "mode": "0755",
+      "src": "payload/dsh/"
+    }
+  ],
+  "released_at": "2026-11-14",
+  "requires": {
+    "arch": [
+      "x86_64"
+    ],
+    "os": [
+      "linux"
+    ],
+    "system_packages": [
+      "ca-certificates"
+    ],
+    "system_tools": [
+      "tar",
+      "gzip",
+      "sha256sum",
+      "bash",
+      "coreutils",
+      "grep",
+      "sed",
+      "awk",
+      "findutils",
+      "jq",
+      "node",
+      "cp",
+      "mkdir",
+      "chmod",
+      "ln"
+    ]
+  },
+  "runtime_requirements": [
+    {
+      "install_hint": "https://nodejs.org/dist/v24.9.0/node-v24.9.0-linux-x64.tar.xz (or use nvm: 'nvm install 24 && nvm use 24'). @deepseek-ai/dsh declares engines.node '>=24.9.0' and will not boot on anything older.",
+      "name": "node",
+      "verify_cmd": "node --version",
+      "version": ">=24.9.0"
+    }
+  ],
+  "schema_version": "1.1",
+  "scripts": {
+    "install": "install.sh",
+    "uninstall": "uninstall.sh"
+  },
+  "services": [
+    {
+      "command": [
+        "dsh",
+        "web",
+        "--no-open",
+        "--port",
+        "8080"
+      ],
+      "description": "dsh web UI (deepseek-ai/deepseek-harness v0.2.2-rc.3), pinned to port 8080",
+      "name": "web",
+      "restart": "on-failure",
+      "working_dir": "{{DEPLOY_ROOT}}"
+    }
+  ],
+  "source": "upstream",
+  "tarball": {
+    "filename": "deepseek-harness-upstream-0.2.2-rc.3.tar.gz",
+    "sha256": "sha256:TBD",
+    "signature_type": "none"
+  },
+  "upgrade": {
+    "compatible_from": [
+      "0.2.2-rc.2",
+      "0.2.2-rc.1"
+    ],
+    "migrations": [
+      {
+        "from": "0.2.2-rc.x",
+        "script": "migrate/from-0.2.2-rc.x.sh"
+      }
+    ],
+    "strategy": "replace"
+  },
+  "upstream": {
+    "name": "@deepseek-ai/dsh",
+    "notes": "npm package @deepseek-ai/dsh (MIT, DeepSeek AI) plus its full dependency tree pre-resolved at build time into an npm global-prefix layout: payload/dsh/bin/dsh -> ../lib/node_modules/@deepseek-ai/dsh/lib/bin.js and payload/dsh/lib/node_modules/. Resolved INSIDE a linux/amd64 container on purpose: dsh pulls platform-specific optional dependencies (node-addon-require-builtin, sherpa-onnx-node, @img/sharp + libvips, @vscode/ripgrep, @deepseek-ai/node-addon-system, koffi). Resolving on a macOS build host silently installs the darwin builds and the agent breaks on Linux \u2014 the install would succeed and only fail at startup. The tree is 1.2 GB unpacked; the tarball compresses to a fraction of that.",
+    "sha256": "sha256:b8f5a72660270cdded0f4c4fa0cfdc0cf851c261f09bbcf5e2bb56019bab0873",
+    "url": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.2-rc.3.tgz",
+    "version": "0.2.2-rc.3"
+  },
+  "version": "0.2.2-rc.3"
+}

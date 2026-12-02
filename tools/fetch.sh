@@ -16,6 +16,12 @@
 #                   payload/openclaw-<version>.tgz (size + SHA256 logged)
 #   hermes-agent  → downloads the wheel from a PyPI mirror, places it as
 #                   payload/hermes_agent-<version>-py3-none-any.whl
+#   deepseek-harness → downloads the npm tarball of @deepseek-ai/dsh, places it
+#                   as payload/dsh-<version>.tgz (size + SHA256 logged) and
+#                   pins the artifact's SHA256 in manifest.upstream.sha256.
+#                   The PAYLOAD is the package's full dependency tree, which
+#                   must be resolved inside a linux/amd64 container — see
+#                   fetch_dsh's comment and the version README.
 #
 # After fetching, the script updates manifest.json's `upstream.sha256` field
 # to record the artifact's SHA256 for audit.
@@ -41,6 +47,7 @@ case "$AGENT" in
   opencode)      fetch_opencode      "$VERSION" "$BUNDLE_DIR" ;;
   openclaw)      fetch_openclaw      "$VERSION" "$BUNDLE_DIR" ;;
   hermes-agent)  fetch_hermes_agent  "$VERSION" "$BUNDLE_DIR" ;;
+  deepseek-harness) fetch_dsh           "$VERSION" "$BUNDLE_DIR" ;;
   *) err "no fetcher defined for agent '$AGENT'; add a function to tools/fetch.sh" ;;
 esac
 
@@ -179,4 +186,70 @@ with open('$dir/manifest.json', 'w') as f:
   mkdir -p "$dir/payload/wheels"
   cp "$dir/payload/$fname" "$dir/payload/wheels/"
   log "staged at payload/wheels/$fname for fully-offline install"
+}
+
+# dsh — DeepSeek Harness, an npm package (@deepseek-ai/dsh).
+#
+# This fetcher pins the UPSTREAM ARTIFACT: the npm tarball for the version,
+# whose sha256 is recorded in manifest.upstream.sha256. It is provenance, not
+# the payload — the payload is the package's full dependency tree, resolved
+# into an npm global-prefix layout.
+#
+# The dependency tree is NOT resolved here, and that is deliberate: dsh pulls
+# six platform-specific optional dependencies (node-addon-require-builtin,
+# sherpa-onnx-node, @img/sharp, @vscode/ripgrep, @deepseek-ai/node-addon-system,
+# koffi) and npm installs only the variant matching the machine it runs on.
+# Resolving on a macOS build host silently ships darwin binaries and the agent
+# breaks on Linux — at STARTUP, not at install time. Resolve the tree inside
+# a linux/amd64 container; see agents/deepseek-harness/upstream/<version>/README.md.
+fetch_dsh() {
+  local version="$1" dir="$2"
+  local pkg="@deepseek-ai/dsh"
+  local encoded="@deepseek-ai%2fdsh"
+  local url="https://registry.npmjs.org/${pkg}/-/${pkg##*/}-${version}.tgz"
+
+  mkdir -p "$dir/payload"
+  local tmp; tmp="$(mktemp -t dsh-fetch.XXXXXX.tgz)"
+
+  log "downloading $url"
+  if ! curl -sL --fail "$url" -o "$tmp"; then
+    err "download failed: $url — is the version published on npm?"
+  fi
+
+  # Cross-check against the registry's published integrity (sha512, base64).
+  local expected_integrity
+  expected_integrity="$(curl -sL --fail "https://registry.npmjs.org/${encoded}/${version}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin)['dist'].get('integrity',''))" 2>/dev/null || true)"
+  if [[ -n "$expected_integrity" ]]; then
+    local actual_b64
+    actual_b64="$(openssl dgst -sha512 -binary "$tmp" | openssl base64 -A)"
+    if [[ "sha512-$actual_b64" != "$expected_integrity" ]]; then
+      err "integrity mismatch for $url:
+  expected: $expected_integrity
+  actual:   sha512-$actual_b64"
+    fi
+    ok "upstream integrity verified against the registry"
+  else
+    warn "could not read the registry integrity for $pkg@$version — proceeding without cross-check"
+  fi
+
+  local actual; actual="$(sha256sum "$tmp" | awk '{print $1}')"
+  ok "tarball SHA256: $actual"
+  mv "$tmp" "$dir/payload/dsh-${version}.tgz"
+
+  # Record the pinned upstream artifact in the manifest.
+  if [[ -f "$dir/manifest.json" ]]; then
+    python3 -c "
+import json
+with open('$dir/manifest.json') as f: d = json.load(f)
+d.setdefault('upstream', {})['sha256'] = 'sha256:$actual'
+d.setdefault('upstream', {})['url'] = '$url'
+with open('$dir/manifest.json', 'w') as f:
+    json.dump(d, f, indent=2, sort_keys=True); f.write('\n')
+"
+    ok "updated manifest.json upstream.sha256"
+  fi
+
+  log "the payload is the resolved dependency tree, not this tarball."
+  log "resolve it inside a linux/amd64 container — see agents/deepseek-harness/upstream/$version/README.md"
 }
