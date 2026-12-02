@@ -145,7 +145,7 @@ CLI flag > 环境变量 > YAML。
 
 ## 版本号与构建
 
-`cat VERSION` 拿到当前版本（如 `v0.0.1`）。Tag 形式：`$(VERSION)-$(date -u +%Y%m%d)`。
+`cat VERSION` 拿到当前版本（如 `v0.2.0`）。Tag 形式：`$(VERSION)-$(date -u +%Y%m%d)`。
 
 ```bash
 # 本地编译
