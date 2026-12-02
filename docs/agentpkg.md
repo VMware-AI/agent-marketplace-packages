@@ -440,5 +440,5 @@ agentpkg package verify agents/myagent/upstream/1.0.0
 # 4. 打 tarball + 重生 index
 agentpkg package build agents/myagent/upstream/1.0.0 --out dist
 # 5. 推到镜像
-make release-images TAG=v0.1.0-$(date -u +%Y%m%d)
+make release-images               # :$(cat VERSION) + :latest；开发镜像用 make build-images
 ```

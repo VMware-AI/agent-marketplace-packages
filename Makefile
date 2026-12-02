@@ -5,16 +5,25 @@
 # Image build/push settings.
 # Same shape as agent-platform-backend's Makefile so dual-arch release
 # workflow is uniform across the two repos: VERSION is the single source of
-# truth (read from the VERSION file at the repo root), TAG is the
-# fully-rendered image tag.
+# truth (read from the VERSION file at the repo root).
 IMAGE       ?= agent-marketplace-api
 REGISTRY    ?= quay.io/vmware-ai
 PLATFORMS   ?= linux/amd64,linux/arm64
 BUILDER     ?= agent-platform-builder
+# Host platform for single-arch local builds — override if you need to
+# emulate the other arch: `make build-images-local LOCAL_PLATFORM=linux/arm64`.
+LOCAL_PLATFORM ?= linux/$(shell $(GO) env GOARCH 2>/dev/null || echo amd64)
 VERSION     := $(shell cat VERSION 2>/dev/null || echo dev)
-# TAG is the version-stamped tag we push alongside :latest. Override
-# from the CLI: `make release-images TAG=v0.1.0-20250729`.
-TAG  ?= $(VERSION)-$(shell date -u +%Y%m%d)
+
+# dev-tag: version + UTC date — varies per build for traceability during dev.
+# release-tag: fixed version only — one immutable tag per release.
+DEV_TAG     ?= $(VERSION)-$(shell date -u +%Y%m%d)
+
+# TAG is a backwards-compatible alias for RELEASE_TAG: `make release-images
+# TAG=v0.1.0-20250729` still works. New call sites should use the explicit
+# RELEASE_TAG / DEV_TAG names.
+TAG         ?=
+RELEASE_TAG ?= $(if $(strip $(TAG)),$(TAG),$(VERSION))
 
 
 BIN_DIR      ?= bin
@@ -102,6 +111,14 @@ skills-smoke-clean: ## Tear down /tmp/skills-smoke and stop the marketplace-api 
 	@pkill -f 'marketplace-api --config /tmp/skills-smoke/config.yaml' 2>/dev/null || true
 
 # ---- Container ----
+# Build the image into the local Docker daemon under the tag the compose
+# file expects (deploy/compose/docker-compose.yml pins :latest), so
+# `docker compose up` reuses the local build instead of pulling from
+# quay.io. Nothing is pushed.
+.PHONY: docker-build
+docker-build: ## Build the marketplace-api image into the local Docker daemon (:latest, no push)
+	docker build -f deploy/docker/Dockerfile -t $(REGISTRY)/$(IMAGE):latest .
+
 .PHONY: docker-run
 docker-run: docker-build ## Build + run locally (requires .env and config/config.yaml)
 	@if [ ! -f deploy/.env ]; then \
@@ -119,8 +136,9 @@ docker-stop: ## Stop local stack
 	docker compose -f deploy/compose/docker-compose.yml down
 
 # Multi-arch build + push to $(REGISTRY). Tags the image with $(RELEASE_TAG)
-# (versioned) + :latest at every supported platform in $(PLATFORMS). Always
-# pushes — pushes are not undoable; keep prod tags deliberate.
+# (fixed version — one immutable tag per release) + :latest at every
+# supported platform in $(PLATFORMS). Always pushes — pushes are not
+# undoable; keep prod tags deliberate.
 #
 # Notes:
 #   - Requires the docker buildx plugin (Docker 19.03+). On Apple Silicon
@@ -130,19 +148,46 @@ docker-stop: ## Stop local stack
 #     multi-arch manifests. Dockerfile.local uses a pre-built binary and
 #     therefore needs one build per arch — switch DOCKERFILE below if you
 #     choose that path.
-#   - Override any of REGISTRY, IMAGE, TAG, PLATFORMS from the CLI.
+#   - Override any of REGISTRY, IMAGE, RELEASE_TAG, PLATFORMS from the CLI.
 .PHONY: release-images
-release-images: ## Build + push multi-arch image to $(REGISTRY)
+release-images: ## Build + push multi-arch release image to $(REGISTRY) as $(RELEASE_TAG) + :latest
 	docker buildx create --name $(BUILDER) --use --driver docker-container 2>/dev/null || true
 	docker buildx build \
 		--builder $(BUILDER) \
 		--platform $(PLATFORMS) \
-		--tag $(REGISTRY)/$(IMAGE):$(TAG) \
+		--tag $(REGISTRY)/$(IMAGE):$(RELEASE_TAG) \
 		--tag $(REGISTRY)/$(IMAGE):latest \
 		--push \
 		-f deploy/docker/Dockerfile \
 		.
-		
+
+# Multi-arch build + push for development. Tags $(DEV_TAG) only — version +
+# UTC date, so every dev build is traceable — and never touches :latest or
+# the immutable $(RELEASE_TAG). Always pushes.
+.PHONY: build-images
+build-images: ## Build + push multi-arch dev image to $(REGISTRY) as $(DEV_TAG)
+	docker buildx create --name $(BUILDER) --use --driver docker-container 2>/dev/null || true
+	docker buildx build \
+		--builder $(BUILDER) \
+		--platform $(PLATFORMS) \
+		--tag $(REGISTRY)/$(IMAGE):$(DEV_TAG) \
+		--push \
+		-f deploy/docker/Dockerfile \
+		.
+
+# Single-arch dev build, loaded into the local Docker daemon only. No push,
+# no :latest. Tagged $(DEV_TAG) so the local image is traceable to the build
+# that produced it.
+.PHONY: build-images-local
+build-images-local: ## Build dev image for the local Docker daemon only (no push)
+	docker buildx create --name $(BUILDER) --use --driver docker-container 2>/dev/null || true
+	docker buildx build \
+		--builder $(BUILDER) \
+		--platform $(LOCAL_PLATFORM) \
+		--tag $(REGISTRY)/$(IMAGE):$(DEV_TAG) \
+		--load \
+		-f deploy/docker/Dockerfile \
+		.
 
 # ---- Cleanup ----
 .PHONY: clean

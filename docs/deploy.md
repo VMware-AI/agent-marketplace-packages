@@ -145,7 +145,15 @@ CLI flag > 环境变量 > YAML。
 
 ## 版本号与构建
 
-`cat VERSION` 拿到当前版本（如 `v0.2.0`）。Tag 形式：`$(VERSION)-$(date -u +%Y%m%d)`。
+`cat VERSION` 拿到当前版本（如 `v0.2.0`）。镜像 tag 分两种，与 agent-platform-backend 保持一致：
+
+| 变量 | 默认值 | 用途 |
+|---|---|---|
+| `RELEASE_TAG` | `$(VERSION)`（如 `v0.2.0`） | 正式发布：固定版本号，一个 release 一个不可变 tag |
+| `DEV_TAG` | `$(VERSION)-$(date -u +%Y%m%d)`（如 `v0.2.0-20261202`） | 开发构建：带 UTC 日期，每次构建都可追溯 |
+
+两者都可以从命令行覆盖：`make release-images RELEASE_TAG=v0.2.1`、
+`make build-images DEV_TAG=dev-42`。旧写法 `TAG=` 仍然可用，等价于 `RELEASE_TAG=`。
 
 ```bash
 # 本地编译
@@ -157,10 +165,14 @@ make build-agentpkg     # 仅 agentpkg
 make build-linux        # GOOS=linux GOARCH=amd64，仅 marketplace-api
 
 # 多架构镜像（推到 quay.io/vmware-ai/agent-marketplace-api）
-make release-images TAG=v0.1.0-20250730
+make release-images               # :v0.2.0 + :latest（正式发布）
+make build-images                 # :v0.2.0-20261202（开发镜像，不动 :latest）
+make build-images-local           # 仅本机 docker，不推（单架构，跟随 GOARCH）
 ```
 
 支持的平台：`linux/amd64,linux/arm64`。
+
+> `release-images` / `build-images` 会真的往 quay 推镜像，**推送不可撤销**，动手前确认 tag。
 
 ---
 
