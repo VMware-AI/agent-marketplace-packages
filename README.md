@@ -145,7 +145,8 @@ agentpkg package build agents/openclaw/upstream/2026.7.2 --out dist
 agentpkg package sign dist/openclaw-upstream-2026.7.2.tar.gz
 
 # 7. 推到 CDN / 让市场 API 读到（dist/ bind-mount 是只读的，重启即可）
-make release-images TAG=v0.1.0-$(date -u +%Y%m%d)   # 如果推到 quay
+make release-images               # 如果推到 quay: :v0.2.0 + :latest
+make build-images                 # dev 镜像: :v0.2.0-$(date -u +%Y%m%d)，不动 :latest
 ```
 
 SOP 见 [CONTRIBUTING.md](CONTRIBUTING.md)。
@@ -213,7 +214,7 @@ agent-marketplace-packages/
 │   └── tls/                    # 自签证书
 ├── docs/                       # API/CLI/部署/协议的文档（中文为主）
 ├── tools/                      # shell 维护脚本（过渡中）
-├── Makefile                    # build / test / openapi-check / release-images
+├── Makefile                    # build / test / openapi-check / release-images / build-images
 ├── go.mod / go.sum
 └── VERSION                     # 当前版本号
 ```
